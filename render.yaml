@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: currency-converter-backend
+    env: node
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: PORT
+        value: 3000
+      - key: FRANKFURTER_BASE_URL
+        value: https://api.frankfurter.app

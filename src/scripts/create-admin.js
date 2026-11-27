@@ -1,7 +1,6 @@
 require('dotenv').config();
 const bcrypt = require('bcryptjs');
-const mongoose = require('mongoose');
-const User = require('./models/User');
+const { supabase } = require('../config/supabase');
 
 async function main() {
   const email = process.env.ADMIN_EMAIL || process.argv[2];
@@ -14,37 +13,26 @@ async function main() {
     process.exit(1);
   }
 
-  const uri = process.env.MONGO_URI;
-  if (!uri) {
-    console.error('MONGO_URI is not set in .env');
-    process.exit(1);
-  }
-
-  await mongoose.connect(uri);
-  console.log('Connected to MongoDB');
-
   const normalizedEmail = String(email).toLowerCase().trim();
   const hash = await bcrypt.hash(password, 12);
 
-  let user = await User.findOne({ email: normalizedEmail });
-  if (user) {
-    user.password = hash;
-    user.role = 'admin';
-    user.isActive = true;
-    await user.save();
-    console.log('Updated existing user to admin:', user.email);
+  const { data: existing } = await supabase.from('users').select('id').eq('email', normalizedEmail).maybeSingle();
+  if (existing) {
+    const { error } = await supabase.from('users').update({ password: hash, role: 'admin', is_active: true }).eq('id', existing.id);
+    if (error) throw new Error(error.message);
+    console.log('Updated existing user to admin:', normalizedEmail);
   } else {
-    user = await User.create({
+    const { error } = await supabase.from('users').insert({
       name,
       email: normalizedEmail,
       password: hash,
       role: 'admin',
-      isActive: true,
+      is_active: true,
     });
-    console.log('Created admin user:', user.email);
+    if (error) throw new Error(error.message);
+    console.log('Created admin user:', normalizedEmail);
   }
 
-  await mongoose.disconnect();
   console.log('Done');
 }
 

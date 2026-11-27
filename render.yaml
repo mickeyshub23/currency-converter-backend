@@ -7,7 +7,9 @@ services:
     envVars:
       - key: PORT
         value: 3000
-      - key: MONGO_URI
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: JWT_SECRET
         sync: false

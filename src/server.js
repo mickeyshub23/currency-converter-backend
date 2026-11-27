@@ -2,12 +2,9 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const mongoose = require('mongoose');
 const axios = require('axios');
 
 const { loadEnv } = require('./config/env');
-const { connectDB } = require('./config/db');
-const apiRoutes = require('./routes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 const { asyncHandler, ApiError } = require('./utils/errors');
 
@@ -67,16 +64,15 @@ app.get('/convert', asyncHandler(async (req, res) => {
   res.json({ from, to, amount, rate, result: amount * rate, date: data.time_last_update_utc });
 }));
 
-app.use('/api', apiRoutes);
+app.use('/api', require('./routes'));
 
 app.use(notFound);
 app.use(errorHandler);
 
 async function start() {
   try {
-    await connectDB();
   } catch (e) {
-    console.error('Failed to connect to MongoDB:', e.message);
+    console.error('Failed to start:', e.message);
     process.exit(1);
   }
   app.listen(env.port, () => {

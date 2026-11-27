@@ -27,7 +27,7 @@ const listUsers = asyncHandler(async (req, res) => {
 const updateUser = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { isActive, role } = req.body;
-  const actorId = req.user._id;
+  const actorId = req.user.id;
   const updated = await updateUserById(id, { isActive, role }, actorId);
   res.json({ success: true, data: updated });
 });

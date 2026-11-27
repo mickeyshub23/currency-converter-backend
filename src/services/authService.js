@@ -1,11 +1,9 @@
 const bcrypt = require('bcryptjs');
-const User = require('../models/User');
-const ContactMessage = require('../models/ContactMessage');
+const { supabase } = require('../config/supabase');
 const { signTempToken, signAccessToken, signRefreshToken, verifyToken } = require('../utils/jwt');
 const { OTP_TTL_MS, OTP_MAX_ATTEMPTS, RESEND_COOLDOWN_MS, generateOtp, hashOtp, verifyOtp: compareOtp } = require('../services/otp');
 const { sendOtpEmail, sendContactEmail, sendVerificationEmail } = require('../services/brevo');
 const { ApiError } = require('../utils/errors');
-const { escapeRegex } = require('../utils/helpers');
 
 const MAX_FAILED_LOGIN = 5;
 const LOCK_TTL_MS = 15 * 60 * 1000;
@@ -25,7 +23,7 @@ function validatePassword(password) {
 
 async function register({ name, email, password }) {
   const normEmail = normalizeEmail(email);
-  const existing = await User.findOne({ email: normEmail });
+  const { data: existing } = await supabase.from('users').select('id').eq('email', normEmail).maybeSingle();
   if (existing) throw new ApiError(409, 'Email already registered');
 
   if (!validatePassword(password)) {
@@ -33,27 +31,33 @@ async function register({ name, email, password }) {
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
-
   const otp = generateOtp();
   const otpHash = await hashOtp(otp);
 
-  const user = await User.create({
-    name: name.trim(),
-    email: normEmail,
-    password: passwordHash,
-    role: 'user',
-    isActive: true,
-    emailVerified: false,
-    emailVerificationToken: otpHash,
-    emailVerificationExpiresAt: new Date(Date.now() + EMAIL_VERIFY_TTL_MS),
-  });
+  const { data: user, error } = await supabase
+    .from('users')
+    .insert({
+      name: name.trim(),
+      email: normEmail,
+      password: passwordHash,
+      role: 'user',
+      is_active: true,
+      email_verified: false,
+      email_verification_token: otpHash,
+      email_verification_expires_at: new Date(Date.now() + EMAIL_VERIFY_TTL_MS).toISOString(),
+    })
+    .select()
+    .single();
+
+  if (error) throw new ApiError(500, error.message);
 
   try {
     await sendVerificationEmail({ to: user.email, name: user.name, code: otp });
   } catch (err) {
-    await User.findByIdAndUpdate(user._id, {
-      $set: { emailVerificationToken: null, emailVerificationExpiresAt: null },
-    });
+    await supabase
+      .from('users')
+      .update({ email_verification_token: null, email_verification_expires_at: null })
+      .eq('id', user.id);
     throw new ApiError(502, 'Unable to send verification email. Please try again later.');
   }
 
@@ -62,19 +66,28 @@ async function register({ name, email, password }) {
 
 async function verifyEmail({ email, code }) {
   const normEmail = normalizeEmail(email);
-  const user = await User.findOne({ email: normEmail });
+  const { data: user, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('email', normEmail)
+    .maybeSingle();
+
+  if (error) throw new ApiError(500, error.message);
   if (!user) throw new ApiError(400, 'Invalid or expired code');
 
-  if (!user.emailVerificationToken || !user.emailVerificationExpiresAt || user.emailVerificationExpiresAt < new Date()) {
+  if (!user.email_verification_token || !user.email_verification_expires_at || new Date(user.email_verification_expires_at) < new Date()) {
     throw new ApiError(400, 'Code expired or not found. Please request a new one.');
   }
 
-  const ok = await compareOtp(code, user.emailVerificationToken);
+  const ok = await compareOtp(code, user.email_verification_token);
   if (!ok) throw new ApiError(400, 'Invalid or expired code');
 
-  await User.findByIdAndUpdate(user._id, {
-    $set: { emailVerified: true, emailVerificationToken: null, emailVerificationExpiresAt: null },
-  });
+  const { error: updError } = await supabase
+    .from('users')
+    .update({ email_verified: true, email_verification_token: null, email_verification_expires_at: null })
+    .eq('id', user.id);
+
+  if (updError) throw new ApiError(500, updError.message);
 
   return { success: true, message: 'Email verified successfully. You can now log in.' };
 }
@@ -82,31 +95,41 @@ async function verifyEmail({ email, code }) {
 async function resendVerification({ email }) {
   const genericMessage = 'If an account exists for this email, a new verification code has been sent.';
 
-  const user = await User.findOne({ email: normalizeEmail(email) });
-  if (!user) return { message: genericMessage };
-  if (!user.isActive) return { message: genericMessage };
-  if (user.emailVerified) return { message: 'This account is already verified. You can log in.' };
+  const { data: user } = await supabase
+    .from('users')
+    .select('*')
+    .eq('email', normalizeEmail(email))
+    .maybeSingle();
 
-  const lastSent = user.emailVerificationExpiresAt;
-  if (lastSent && Date.now() - (lastSent.getTime() - EMAIL_VERIFY_TTL_MS) < RESEND_VERIFICATION_COOLDOWN_MS) {
+  if (!user) return { message: genericMessage };
+  if (!user.is_active) return { message: genericMessage };
+  if (user.email_verified) return { message: 'This account is already verified. You can log in.' };
+
+  const lastSent = user.email_verification_expires_at ? new Date(user.email_verification_expires_at).getTime() - EMAIL_VERIFY_TTL_MS : 0;
+  if (lastSent && Date.now() - lastSent < RESEND_VERIFICATION_COOLDOWN_MS) {
     throw new ApiError(429, 'Please wait before requesting another code.');
   }
 
   const otp = generateOtp();
   const otpHash = await hashOtp(otp);
-  await User.findByIdAndUpdate(user._id, {
-    $set: {
-      emailVerificationToken: otpHash,
-      emailVerificationExpiresAt: new Date(Date.now() + EMAIL_VERIFY_TTL_MS),
-    },
-  });
+
+  const { error: updError } = await supabase
+    .from('users')
+    .update({
+      email_verification_token: otpHash,
+      email_verification_expires_at: new Date(Date.now() + EMAIL_VERIFY_TTL_MS).toISOString(),
+    })
+    .eq('id', user.id);
+
+  if (updError) throw new ApiError(500, updError.message);
 
   try {
     await sendVerificationEmail({ to: user.email, name: user.name, code: otp });
   } catch (err) {
-    await User.findByIdAndUpdate(user._id, {
-      $set: { emailVerificationToken: null, emailVerificationExpiresAt: null },
-    });
+    await supabase
+      .from('users')
+      .update({ email_verification_token: null, email_verification_expires_at: null })
+      .eq('id', user.id);
     throw new ApiError(502, 'Unable to send verification email. Please try again later.');
   }
 
@@ -114,56 +137,70 @@ async function resendVerification({ email }) {
 }
 
 async function initiateLogin({ email, password, allowedRoles }) {
-  const user = await User.findOne({ email: normalizeEmail(email) }).lean();
+  const { data: user, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('email', normalizeEmail(email))
+    .maybeSingle();
+
   const generic = new ApiError(401, 'Invalid email or password');
+  if (error) throw new ApiError(500, error.message);
   if (!user) throw generic;
   if (allowedRoles && !allowedRoles.includes(user.role)) throw generic;
-  if (!user.isActive) throw generic;
+  if (!user.is_active) throw generic;
 
-  if (user.lockUntil && user.lockUntil > new Date()) {
+  if (user.lock_until && new Date(user.lock_until) > new Date()) {
     throw new ApiError(429, 'Too many failed attempts. Please try again later.');
   }
 
   const match = await bcrypt.compare(password, user.password);
   if (!match) {
-    const count = (user.failedLoginAttempts || 0) + 1;
-    const update = { failedLoginAttempts: count, lockUntil: null };
+    const count = (user.failed_login_attempts || 0) + 1;
+    const update = { failed_login_attempts: count, lock_until: null };
     if (count >= MAX_FAILED_LOGIN) {
-      update.lockUntil = new Date(Date.now() + LOCK_TTL_MS);
-      update.failedLoginAttempts = 0;
+      update.lock_until = new Date(Date.now() + LOCK_TTL_MS).toISOString();
+      update.failed_login_attempts = 0;
     }
-    await User.findByIdAndUpdate(user._id, { $set: update });
+    const { error: updError } = await supabase.from('users').update(update).eq('id', user.id);
+    if (updError) throw new ApiError(500, updError.message);
     throw generic;
   }
 
-  if (!user.emailVerified) {
+  if (!user.email_verified) {
     throw new ApiError(401, 'Please verify your email before logging in.');
   }
 
-  await User.findByIdAndUpdate(user._id, {
-    $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: new Date() },
-  });
+  const { error: updError } = await supabase
+    .from('users')
+    .update({ failed_login_attempts: 0, lock_until: null, last_login_at: new Date().toISOString() })
+    .eq('id', user.id);
+  if (updError) throw new ApiError(500, updError.message);
 
   const otp = generateOtp();
   const otpHash = await hashOtp(otp);
-  const otpDoc = {
-    otpHash,
-    otpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
-    otpAttempts: 0,
-    lastOtpSentAt: new Date(),
-  };
-  await User.findByIdAndUpdate(user._id, { $set: otpDoc });
+
+  const { error: otpError } = await supabase
+    .from('users')
+    .update({
+      otp_hash: otpHash,
+      otp_expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString(),
+      otp_attempts: 0,
+      last_otp_sent_at: new Date().toISOString(),
+    })
+    .eq('id', user.id);
+  if (otpError) throw new ApiError(500, otpError.message);
 
   try {
     await sendOtpEmail({ to: user.email, name: user.name, code: otp });
   } catch (err) {
-    await User.findByIdAndUpdate(user._id, {
-      $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0 },
-    });
+    await supabase
+      .from('users')
+      .update({ otp_hash: null, otp_expires_at: null, otp_attempts: 0 })
+      .eq('id', user.id);
     throw new ApiError(502, 'Unable to send verification code right now. Please try again later.');
   }
 
-  const tempToken = signTempToken(user);
+  const tempToken = signTempToken({ id: user.id, role: user.role });
   return { tempToken };
 }
 
@@ -175,44 +212,54 @@ async function verifyOtp({ tempToken, code, allowedRoles }) {
     throw new ApiError(401, 'Session expired. Please log in again.');
   }
 
-  const user = await User.findById(payload.sub);
+  const { data: user, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('id', payload.sub)
+    .maybeSingle();
+
+  if (error) throw new ApiError(500, error.message);
   if (!user) throw new ApiError(401, 'Session expired. Please log in again.');
   if (allowedRoles && !allowedRoles.includes(user.role)) throw new ApiError(403, 'Insufficient permissions');
 
-  if (!user.otpHash || !user.otpExpiresAt || user.otpExpiresAt < new Date()) {
+  if (!user.otp_hash || !user.otp_expires_at || new Date(user.otp_expires_at) < new Date()) {
     throw new ApiError(400, 'Code expired or not found. Please request a new one.');
   }
 
-  if ((user.otpAttempts || 0) >= OTP_MAX_ATTEMPTS) {
-    await User.findByIdAndUpdate(user._id, {
-      $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0 },
-    });
+  if ((user.otp_attempts || 0) >= OTP_MAX_ATTEMPTS) {
+    await supabase
+      .from('users')
+      .update({ otp_hash: null, otp_expires_at: null, otp_attempts: 0 })
+      .eq('id', user.id);
     throw new ApiError(400, 'Too many attempts. Please request a new code.');
   }
 
-  const ok = await compareOtp(code, user.otpHash);
+  const ok = await compareOtp(code, user.otp_hash);
   if (!ok) {
-    const nextAttempts = (user.otpAttempts || 0) + 1;
-    const update = { otpAttempts: nextAttempts };
+    const nextAttempts = (user.otp_attempts || 0) + 1;
+    const update = { otp_attempts: nextAttempts };
     if (nextAttempts >= OTP_MAX_ATTEMPTS) {
-      update.otpHash = null;
-      update.otpExpiresAt = null;
-      update.otpAttempts = 0;
+      update.otp_hash = null;
+      update.otp_expires_at = null;
+      update.otp_attempts = 0;
     }
-    await User.findByIdAndUpdate(user._id, { $set: update });
+    const { error: updError } = await supabase.from('users').update(update).eq('id', user.id);
+    if (updError) throw new ApiError(500, updError.message);
     throw new ApiError(400, 'Invalid or expired code.');
   }
 
-  const refreshToken = signRefreshToken(user);
+  const refreshToken = signRefreshToken({ id: user.id, role: user.role });
   const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
 
-  await User.findByIdAndUpdate(user._id, {
-    $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0, refreshTokenHash },
-  });
+  const { error: updError } = await supabase
+    .from('users')
+    .update({ otp_hash: null, otp_expires_at: null, otp_attempts: 0, refresh_token_hash: refreshTokenHash })
+    .eq('id', user.id);
+  if (updError) throw new ApiError(500, updError.message);
 
-  const accessToken = signAccessToken(user);
+  const accessToken = signAccessToken({ id: user.id, role: user.role });
   const userView = {
-    id: user._id,
+    id: user.id,
     name: user.name,
     email: user.email,
     role: user.role,
@@ -224,33 +271,44 @@ async function resendOtp({ email, allowedRoles }) {
   const genericMessage =
     'If an account exists for this email, a new verification code has been sent.';
 
-  const user = await User.findOne({ email: normalizeEmail(email) });
+  const { data: user, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('email', normalizeEmail(email))
+    .maybeSingle();
+
+  if (error) throw new ApiError(500, error.message);
   if (!user) return { message: genericMessage };
   if (allowedRoles && !allowedRoles.includes(user.role)) return { message: genericMessage };
-  if (!user.isActive) return { message: genericMessage };
+  if (!user.is_active) return { message: genericMessage };
 
-  const lastSent = user.lastOtpSentAt;
-  if (lastSent && Date.now() - lastSent.getTime() < RESEND_COOLDOWN_MS) {
+  const lastSent = user.last_otp_sent_at ? new Date(user.last_otp_sent_at).getTime() : 0;
+  if (lastSent && Date.now() - lastSent < RESEND_COOLDOWN_MS) {
     throw new ApiError(429, 'Please wait before requesting another code.');
   }
 
   const otp = generateOtp();
   const otpHash = await hashOtp(otp);
-  await User.findByIdAndUpdate(user._id, {
-    $set: {
-      otpHash,
-      otpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
-      otpAttempts: 0,
-      lastOtpSentAt: new Date(),
-    },
-  });
+
+  const { error: updError } = await supabase
+    .from('users')
+    .update({
+      otp_hash: otpHash,
+      otp_expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString(),
+      otp_attempts: 0,
+      last_otp_sent_at: new Date().toISOString(),
+    })
+    .eq('id', user.id);
+
+  if (updError) throw new ApiError(500, updError.message);
 
   try {
     await sendOtpEmail({ to: user.email, name: user.name, code: otp });
   } catch (err) {
-    await User.findByIdAndUpdate(user._id, {
-      $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0 },
-    });
+    await supabase
+      .from('users')
+      .update({ otp_hash: null, otp_expires_at: null, otp_attempts: 0 })
+      .eq('id', user.id);
     throw new ApiError(502, 'Unable to send verification code right now. Please try again later.');
   }
 
@@ -258,7 +316,14 @@ async function resendOtp({ email, allowedRoles }) {
 }
 
 async function sendContact({ name, email, subject, message }) {
-  const doc = await ContactMessage.create({ name, email, subject, message });
+  const { data: doc, error } = await supabase
+    .from('contact_messages')
+    .insert({ name, email, subject, message })
+    .select()
+    .single();
+
+  if (error) throw new ApiError(500, error.message);
+
   try {
     await sendContactEmail({ name, email, subject, message });
   } catch (_) {
@@ -268,74 +333,77 @@ async function sendContact({ name, email, subject, message }) {
 }
 
 async function adminStats() {
-  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const [totalUsers, newUsersThisWeek, unreadMessages] = await Promise.all([
-    User.countDocuments({}),
-    User.countDocuments({ createdAt: { $gte: weekAgo } }),
-    ContactMessage.countDocuments({ status: 'new' }),
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const [{ count: totalUsers }, { count: newUsersThisWeek }, { count: unreadMessages }] = await Promise.all([
+    supabase.from('users').select('*', { count: 'exact', head: true }),
+    supabase.from('users').select('*', { count: 'exact', head: true }).gte('created_at', weekAgo),
+    supabase.from('contact_messages').select('*', { count: 'exact', head: true }).eq('status', 'new'),
   ]);
   return { totalUsers, newUsersThisWeek, unreadMessages };
 }
 
 async function listUsers({ page, limit, search }) {
-  const filter = {};
+  let query = supabase.from('users').select('id, name, email, role, is_active, email_verified, created_at, updated_at', { count: 'exact' });
   if (search) {
-    const regex = new RegExp(escapeRegex(search), 'i');
-    filter.$or = [{ name: regex }, { email: regex }];
+    query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%`);
   }
   const skip = (page - 1) * limit;
-  const [users, total] = await Promise.all([
-    User.find(filter)
-      .select('-password -otpHash -refreshTokenHash -emailVerificationToken')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    User.countDocuments(filter),
-  ]);
-  return { users, total, page, pages: Math.ceil(total / limit) };
+  const { data: users, error, count } = await query.order('created_at', { ascending: false }).range(skip, skip + limit - 1);
+  if (error) throw new ApiError(500, error.message);
+  return { users, total: count, page, pages: Math.ceil(count / limit) };
 }
 
 async function updateUserById(id, updates, actorId) {
   if (String(id) === String(actorId)) throw new ApiError(400, 'You cannot modify your own account');
-  const user = await User.findById(id);
+  const { data: user, error: findError } = await supabase.from('users').select('*').eq('id', id).maybeSingle();
+  if (findError) throw new ApiError(500, findError.message);
   if (!user) throw new ApiError(404, 'User not found');
   if (updates.role && !['admin', 'staff', 'user'].includes(updates.role)) {
     throw new ApiError(400, 'Invalid role');
   }
   const set = {};
-  if (updates.isActive !== undefined) set.isActive = updates.isActive === true;
+  if (updates.isActive !== undefined) set.is_active = updates.isActive === true;
   if (updates.role) set.role = updates.role;
   if (!Object.keys(set).length) throw new ApiError(400, 'No valid updates provided');
-  const updated = await User.findByIdAndUpdate(id, { $set: set }, { new: true })
-    .select('-password -otpHash -refreshTokenHash -emailVerificationToken')
-    .lean();
+  const { data: updated, error: updError } = await supabase
+    .from('users')
+    .update(set)
+    .eq('id', id)
+    .select('id, name, email, role, is_active, email_verified, created_at, updated_at')
+    .single();
+  if (updError) throw new ApiError(500, updError.message);
   return updated;
 }
 
 async function listMessages({ page, limit, status }) {
-  const filter = {};
-  if (status) filter.status = status;
+  let query = supabase.from('contact_messages').select('*', { count: 'exact' });
+  if (status) query = query.eq('status', status);
   const skip = (page - 1) * limit;
-  const [messages, total] = await Promise.all([
-    ContactMessage.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-    ContactMessage.countDocuments(filter),
-  ]);
-  return { messages, total, page, pages: Math.ceil(total / limit) };
+  const { data: messages, error, count } = await query.order('created_at', { ascending: false }).range(skip, skip + limit - 1);
+  if (error) throw new ApiError(500, error.message);
+  return { messages, total: count, page, pages: Math.ceil(count / limit) };
 }
 
 async function markMessage(id, status) {
-  const message = await ContactMessage.findByIdAndUpdate(
-    id,
-    { $set: { status } },
-    { new: true }
-  ).lean();
+  const { data: message, error } = await supabase
+    .from('contact_messages')
+    .update({ status })
+    .eq('id', id)
+    .select()
+    .maybeSingle();
+  if (error) throw new ApiError(500, error.message);
   if (!message) throw new ApiError(404, 'Message not found');
   return message;
 }
 
 async function deleteMessage(id) {
-  const message = await ContactMessage.findByIdAndDelete(id).lean();
+  const { data: message, error } = await supabase
+    .from('contact_messages')
+    .delete()
+    .eq('id', id)
+    .select()
+    .maybeSingle();
+  if (error) throw new ApiError(500, error.message);
   if (!message) throw new ApiError(404, 'Message not found');
   return message;
 }

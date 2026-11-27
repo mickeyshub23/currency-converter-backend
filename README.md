@@ -1,10 +1,10 @@
 # Crypto Site Backend
 
-Node.js/Express backend for the crypto site, with MongoDB (Mongoose) persistence and Brevo transactional email (via `fetch`).
+Node.js/Express backend for the crypto site, with Supabase (Postgres) persistence and Brevo transactional email (via `fetch`).
 
 ## Features
 
-- **Support message** — `POST /api/contact` validates + sanitizes input, saves to the `ContactMessage` collection, and emails `ADMIN_EMAIL` via Brevo with `replyTo` set to the customer.
+- **Support message** — `POST /api/contact` validates + sanitizes input, saves to the `contact_messages` table, and emails `ADMIN_EMAIL` via Brevo with `replyTo` set to the customer.
 - **User registration & email verification** — `POST /api/auth/register` creates an unverified account (strong password required, bcrypt-hashed) and sends a 6-digit verification code (10-min expiry) via Brevo. `POST /api/auth/verify-email` activates the account. `POST /api/auth/resend-verification` resends the code with a 60s cooldown. Login is blocked until the account is verified. Registration rate-limited to 5/hour per IP.
 - **User login with OTP** — password + 6-digit OTP (5-minute expiry, max 5 attempts, 60s resend cooldown), short-lived `tempToken` (JWT, 10 min) → access JWT (15 min) + refresh token.
 - **Admin / staff** — same OTP flow restricted to `admin`/`staff` roles, role middleware (staff = view, admin = edit/delete), stats, user management (suspend/activate/role), message management (mark read/replied, delete).
@@ -24,7 +24,8 @@ npm start
 | Variable | Description |
 | --- | --- |
 | `PORT` | HTTP port (default 3000) |
-| `MONGO_URI` | MongoDB connection string |
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (server-side only) |
 | `JWT_SECRET` | Secret for signing JWTs |
 | `BREVO_API_KEY` | Brevo API key (sent as `api-key` header) |
 | `BREVO_SENDER_EMAIL` | Verified sender email in Brevo |

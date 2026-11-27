@@ -9,6 +9,7 @@
     "create-admin": "node src/scripts/create-admin.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.47.10",
     "axios": "^1.6.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
@@ -17,7 +18,6 @@
     "express-rate-limit": "^7.5.0",
     "express-validator": "^7.2.1",
     "helmet": "^7.1.0",
-    "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.9.5"
+    "jsonwebtoken": "^9.0.2"
   }
 }

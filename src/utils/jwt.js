@@ -5,19 +5,19 @@ const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_TTL = '7d';
 
 function signTempToken(user) {
-  return jwt.sign({ purpose: 'otp', sub: String(user._id), role: user.role }, process.env.JWT_SECRET, {
+  return jwt.sign({ purpose: 'otp', sub: String(user.id), role: user.role }, process.env.JWT_SECRET, {
     expiresIn: TEMP_TOKEN_TTL,
   });
 }
 
 function signAccessToken(user) {
-  return jwt.sign({ purpose: 'access', sub: String(user._id), role: user.role }, process.env.JWT_SECRET, {
+  return jwt.sign({ purpose: 'access', sub: String(user.id), role: user.role }, process.env.JWT_SECRET, {
     expiresIn: ACCESS_TOKEN_TTL,
   });
 }
 
 function signRefreshToken(user) {
-  return jwt.sign({ purpose: 'refresh', sub: String(user._id) }, process.env.JWT_SECRET, {
+  return jwt.sign({ purpose: 'refresh', sub: String(user.id) }, process.env.JWT_SECRET, {
     expiresIn: REFRESH_TOKEN_TTL,
   });
 }

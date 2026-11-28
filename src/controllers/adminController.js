@@ -1,8 +1,8 @@
 const { asyncHandler, ApiError } = require('../utils/errors');
 const {
-  initiateLogin,
-  verifyOtp: verifyOtpSvc,
-  resendOtp: resendOtpSvc,
+  login: loginSvc,
+  verifyCode: verifyCodeSvc,
+  resendCode: resendCodeSvc,
   adminStats,
   listUsers: listUsersSvc,
   updateUserById,
@@ -58,37 +58,20 @@ const deleteMessage = asyncHandler(async (req, res) => {
 
 const adminLogin = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
-  const { tempToken } = await initiateLogin({
-    email,
-    password,
-    allowedRoles: ['admin', 'staff'],
-  });
-  res.json({
-    success: true,
-    message: 'OTP sent successfully. Please verify to continue.',
-    tempToken,
-  });
+  const result = await loginSvc({ email, password, allowedRoles: ['admin', 'staff'] });
+  res.json(result);
 });
 
-const adminVerifyOtp = asyncHandler(async (req, res) => {
-  const { tempToken, code } = req.body;
-  const { accessToken, refreshToken, user } = await verifyOtpSvc({
-    tempToken,
-    code,
-    allowedRoles: ['admin', 'staff'],
-  });
-  res.json({
-    success: true,
-    accessToken,
-    refreshToken,
-    user,
-  });
+const adminVerifyCode = asyncHandler(async (req, res) => {
+  const { email, code } = req.body;
+  const result = await verifyCodeSvc({ email, code, allowedRoles: ['admin', 'staff'] });
+  res.json({ success: true, ...result });
 });
 
-const adminResendOtp = asyncHandler(async (req, res) => {
+const adminResendCode = asyncHandler(async (req, res) => {
   const { email } = req.body;
-  const { message } = await resendOtpSvc({ email, allowedRoles: ['admin', 'staff'] });
-  res.json({ success: true, message });
+  const result = await resendCodeSvc({ email, allowedRoles: ['admin', 'staff'] });
+  res.json({ success: true, message: result.message });
 });
 
-module.exports = { stats, listUsers, updateUser, listMessages, markMessage, deleteMessage, adminLogin, adminVerifyOtp, adminResendOtp };
+module.exports = { stats, listUsers, updateUser, listMessages, markMessage, deleteMessage, adminLogin, adminVerifyCode, adminResendCode };

@@ -3,7 +3,7 @@ const { body } = require('express-validator');
 const { validate } = require('../middleware/validate');
 const { loginLimiter, otpLimiter } = require('../middleware/rateLimit');
 const { requireRole } = require('../middleware/auth');
-const { adminLogin, adminVerifyOtp, adminResendOtp, stats, listUsers, updateUser, listMessages, markMessage, deleteMessage } = require('../controllers/adminController');
+const { adminLogin, adminVerifyCode, adminResendCode, stats, listUsers, updateUser, listMessages, markMessage, deleteMessage } = require('../controllers/adminController');
 
 const router = Router();
 
@@ -11,26 +11,26 @@ router.post(
   '/login',
   loginLimiter,
   body('email').trim().normalizeEmail().isEmail().withMessage('Valid email required').notEmpty(),
-  body('password').isString().notEmpty().withMessage('Password is required'),
+  body('password').isString().isNotEmpty().withMessage('Password is required'),
   validate,
   adminLogin
 );
 
 router.post(
-  '/verify-otp',
+  '/verify-code',
   otpLimiter,
-  body('tempToken').isString().notEmpty().withMessage('tempToken is required'),
+  body('email').trim().normalizeEmail().isEmail().withMessage('Valid email required').notEmpty(),
   body('code').isString().isLength({ min: 6, max: 6 }).isNumeric().withMessage('Code must be 6 digits'),
   validate,
-  adminVerifyOtp
+  adminVerifyCode
 );
 
 router.post(
-  '/resend-otp',
+  '/resend-code',
   otpLimiter,
   body('email').trim().normalizeEmail().isEmail().withMessage('Valid email required').notEmpty(),
   validate,
-  adminResendOtp
+  adminResendCode
 );
 
 router.get('/stats', requireRole('admin', 'staff'), stats);

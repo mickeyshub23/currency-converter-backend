@@ -5,9 +5,9 @@ Node.js/Express backend for the crypto site, with Supabase (Postgres) persistenc
 ## Features
 
 - **Support message** — `POST /api/contact` validates + sanitizes input, saves to the `contact_messages` table, and emails `ADMIN_EMAIL` via Brevo with `replyTo` set to the customer.
-- **User registration & email verification** — `POST /api/auth/register` creates an unverified account (strong password required, bcrypt-hashed) and sends a 6-digit verification code (10-min expiry) via Brevo. `POST /api/auth/verify-email` activates the account. `POST /api/auth/resend-verification` resends the code with a 60s cooldown. Login is blocked until the account is verified. Registration rate-limited to 5/hour per IP.
-- **User login with OTP** — password + 6-digit OTP (5-minute expiry, max 5 attempts, 60s resend cooldown), short-lived `tempToken` (JWT, 10 min) → access JWT (15 min) + refresh token.
-- **Admin / staff** — same OTP flow restricted to `admin`/`staff` roles, role middleware (staff = view, admin = edit/delete), stats, user management (suspend/activate/role), message management (mark read/replied, delete).
+- **User registration & email verification** — `POST /api/auth/register` creates an unverified account (strong password required, bcrypt-hashed) and sends a 6-digit verification code (10-min expiry) via Brevo. `POST /api/auth/verify-code` activates the account. Login is blocked until the account is verified. Registration rate-limited to 5/hour per IP.
+- **User login with code** — `POST /api/auth/login` (email + password). If valid, a 6-digit code is sent via Brevo. `POST /api/auth/verify-code` (email + code) validates the code and returns a JWT access+refresh token. `POST /api/auth/resend-code` resends the code with a 60-second cooldown. Login flow is limited to 10 attempts per 15 minutes.
+- **Admin / staff** — same code flow restricted to `admin`/`staff` roles, role middleware (staff = view, admin = edit/delete), stats, user management (suspend/activate/role), message management (mark read/replied, delete).
 - **Security** — helmet, CORS limited to `FRONTEND_URL`, `express-rate-limit` on login/OTP/register routes, contact rate limit (5/hour/IP), account lockout after 5 failed logins (15 min).
 
 ## Setup
@@ -30,6 +30,8 @@ npm start
 | `BREVO_API_KEY` | Brevo API key (sent as `api-key` header) |
 | `BREVO_SENDER_EMAIL` | Verified sender email in Brevo |
 | `BREVO_SENDER_NAME` | Sender display name |
+| `EMAIL_FROM` | From address for verification-code emails |
+| `EMAIL_FROM_NAME` | From name for verification-code emails |
 | `ADMIN_EMAIL` | Where contact messages are sent |
 | `FRONTEND_URL` | Allowed CORS origin (the frontend URL) |
 
@@ -39,21 +41,19 @@ npm start
 - `POST /api/contact` — body `{ name, email, subject, message }`
 
 ### Auth
-- `POST /api/auth/register` — `{ name, email, password }` (strong password: ≥8 chars, letter + number)
-- `POST /api/auth/verify-email` — `{ email, code }` (6-digit code, 10-min expiry)
-- `POST /api/auth/resend-verification` — `{ email }` (60s cooldown)
-- `POST /api/auth/login` — `{ email, password }` → `{ tempToken }` (blocked until email verified)
-- `POST /api/auth/verify-otp` — `{ tempToken, code }` → `{ accessToken, refreshToken, user }`
-- `POST /api/auth/resend-otp` — `{ email }` (60s cooldown)
+- `POST /api/auth/register` — `{ name, email, password }` (strong password: ≥8 chars, letter + number) → `{ success, message }`
+- `POST /api/auth/login` — `{ email, password }` → `{ success, message: "Code sent" }` (blocked until email verified)
+- `POST /api/auth/verify-code` — `{ email, code }` → `{ success, accessToken, refreshToken, user }`
+- `POST /api/auth/resend-code` — `{ email }` (60s cooldown) → `{ success, message }`
 
 ### Admin
-- `POST /api/admin/login` — `{ email, password }` → `{ tempToken }` (admin/staff only)
-- `POST /api/admin/verify-otp` — `{ tempToken, code }`
-- `POST /api/admin/resend-otp` — `{ email }`
-- `GET /api/admin/stats` — `{ totalUsers, newUsersThisWeek, unreadMessages }`
-- `GET /api/admin/users?page=&limit=&search=` — paginated + searchable
+- `POST /api/admin/login` — `{ email, password }` → `{ success, message }` (admin/staff only)
+- `POST /api/admin/verify-code` — `{ email, code }` → `{ success, accessToken, refreshToken, user }`
+- `POST /api/admin/resend-code` — `{ email }` → `{ success, message }`
+- `GET /api/admin/stats` — `{ success, data: { totalUsers, newUsersThisWeek, unreadMessages } }`
+- `GET /api/admin/users?page=&limit=&search=` — `{ success, data: { users, total, page, pages } }` (paginated + searchable)
 - `PATCH /api/admin/users/:id` — `{ isActive?, role? }` (admin only; role change admin-only)
-- `GET /api/admin/messages?page=&limit=&status=` — paginated
+- `GET /api/admin/messages?page=&limit=&status=` — `{ success, data: { messages, total, page, pages } }` (paginated)
 - `PATCH /api/admin/messages/:id` — `{ status: "read" | "replied" }`
 - `DELETE /api/admin/messages/:id` — admin only
 
@@ -70,6 +70,8 @@ npm start
    - `JWT_SECRET` — generate with `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` (Render can auto-generate this)
    - `BREVO_API_KEY` — Brevo API key
    - `BREVO_SENDER_EMAIL` — verified sender email in Brevo
+   - `EMAIL_FROM` — from address for verification-code emails
+   - `EMAIL_FROM_NAME` — from name for verification-code emails
    - `ADMIN_EMAIL` — where contact-form messages are emailed
    - `FRONTEND_URL` — allowed CORS origin (the frontend URL)
    - `PORT` — Render sets this automatically

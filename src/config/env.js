@@ -1,21 +1,31 @@
-function required(name) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
-
 function loadEnv() {
   require('dotenv').config();
+
+  const requiredNames = [
+    'SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'JWT_SECRET',
+    'BREVO_API_KEY',
+    'BREVO_SENDER_EMAIL',
+    'ADMIN_EMAIL',
+    'FRONTEND_URL',
+  ];
+
+  const missing = requiredNames.filter((name) => !process.env[name]);
+  if (missing.length > 0) {
+    throw new Error(`Missing required environment variable(s): ${missing.join(', ')}`);
+  }
+
   return {
     port: parseInt(process.env.PORT || '3000', 10),
-    supabaseUrl: required('SUPABASE_URL'),
-    supabaseServiceRoleKey: required('SUPABASE_SERVICE_ROLE_KEY'),
-    jwtSecret: required('JWT_SECRET'),
-    brevoApiKey: required('BREVO_API_KEY'),
-    brevoSenderEmail: required('BREVO_SENDER_EMAIL'),
+    supabaseUrl: process.env.SUPABASE_URL,
+    supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    jwtSecret: process.env.JWT_SECRET,
+    brevoApiKey: process.env.BREVO_API_KEY,
+    brevoSenderEmail: process.env.BREVO_SENDER_EMAIL,
     brevoSenderName: process.env.BREVO_SENDER_NAME || 'Crypto Site',
-    adminEmail: required('ADMIN_EMAIL'),
-    frontendUrl: required('FRONTEND_URL'),
+    adminEmail: process.env.ADMIN_EMAIL,
+    frontendUrl: process.env.FRONTEND_URL,
   };
 }
 

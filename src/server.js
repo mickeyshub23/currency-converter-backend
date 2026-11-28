@@ -70,13 +70,8 @@ app.use(notFound);
 app.use(errorHandler);
 
 async function start() {
-  try {
-  } catch (e) {
-    console.error('Failed to start:', e.message);
-    process.exit(1);
-  }
-  app.listen(env.port, () => {
-    console.log(`Server running on port ${env.port}`);
+  app.listen(env.port, '0.0.0.0', () => {
+    console.log(`Server running on 0.0.0.0:${env.port}`);
   });
 }
 

@@ -60,9 +60,18 @@ npm start
 ### Legacy currency converter (unchanged)
 - `GET /currencies`, `GET /convert?from=USD&to=EUR&amount=100`, `GET /health`
 
-## Deploy on Render
+## Deploying to Render
 
 1. Push this folder to its own GitHub repository.
 2. In Render, create a new **Web Service**, connect the repo, runtime `Node`, build `npm install`, start `npm start`.
-3. Add the env vars above in the Render dashboard.
-4. Deploy and use the public URL as the frontend `API_BASE_URL`.
+3. Add the required environment variables in the Render dashboard (or use `render.yaml`):
+   - `SUPABASE_URL` — Supabase project URL
+   - `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (server-side only)
+   - `JWT_SECRET` — generate with `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` (Render can auto-generate this)
+   - `BREVO_API_KEY` — Brevo API key
+   - `BREVO_SENDER_EMAIL` — verified sender email in Brevo
+   - `ADMIN_EMAIL` — where contact-form messages are emailed
+   - `FRONTEND_URL` — allowed CORS origin (the frontend URL)
+   - `PORT` — Render sets this automatically
+4. Run the Supabase SQL migrations (`supabase/migrations/*.sql`) in the Supabase SQL editor before deploying.
+5. Deploy and use the public URL as the frontend `API_BASE_URL`.

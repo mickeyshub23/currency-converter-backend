@@ -38,7 +38,7 @@ router.post(
   '/login',
   loginLimiter,
   body('email').trim().normalizeEmail().isEmail().withMessage('Valid email required').notEmpty(),
-  body('password').isString().isNotEmpty().withMessage('Password is required'),
+  body('password').isString().notEmpty().withMessage('Password is required'),
   validate,
   login
 );

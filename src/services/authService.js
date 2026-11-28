@@ -46,6 +46,8 @@ async function issueCode(user) {
     await sendCodeEmail(user.email, code);
   } catch (err) {
     await clearCode(user.id);
+    console.error(err.message);
+    console.error(err.code);
     throw new ApiError(502, 'Unable to send verification code right now. Please try again later.');
   }
 }
@@ -86,6 +88,8 @@ async function register({ name, email, password }) {
     await sendCodeEmail(user.email, code);
   } catch (err) {
     await clearCode(user.id);
+    console.error(err.message);
+    console.error(err.code);
     throw new ApiError(502, 'Unable to send verification email. Please try again later.');
   }
 
@@ -233,7 +237,9 @@ async function sendContact({ name, email, subject, message }) {
 
   try {
     await sendContactEmail({ name, email, subject, message });
-  } catch (_) {
+  } catch (err) {
+    console.error(err.message);
+    console.error(err.code);
     throw new ApiError(502, 'Message saved but could not be emailed to support. Please try again later.');
   }
   return doc;

@@ -30,8 +30,6 @@ npm start
 | `BREVO_API_KEY` | Brevo API key (sent as `api-key` header) |
 | `BREVO_SENDER_EMAIL` | Verified sender email in Brevo |
 | `BREVO_SENDER_NAME` | Sender display name |
-| `EMAIL_FROM` | From address for verification-code emails |
-| `EMAIL_FROM_NAME` | From name for verification-code emails |
 | `ADMIN_EMAIL` | Where contact messages are sent |
 | `FRONTEND_URL` | Allowed CORS origin (the frontend URL) |
 
@@ -69,10 +67,8 @@ npm start
    - `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (server-side only)
    - `JWT_SECRET` — generate with `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` (Render can auto-generate this)
    - `BREVO_API_KEY` — Brevo API key
-   - `BREVO_SENDER_EMAIL` — verified sender email in Brevo
-   - `EMAIL_FROM` — from address for verification-code emails
-   - `EMAIL_FROM_NAME` — from name for verification-code emails
-   - `ADMIN_EMAIL` — where contact-form messages are emailed
+    - `BREVO_SENDER_EMAIL` — verified sender email in Brevo
+    - `ADMIN_EMAIL` — where contact-form messages are emailed
    - `FRONTEND_URL` — allowed CORS origin (the frontend URL)
    - `PORT` — Render sets this automatically
 4. Run the Supabase SQL migrations (`supabase/migrations/*.sql`) in the Supabase SQL editor before deploying.

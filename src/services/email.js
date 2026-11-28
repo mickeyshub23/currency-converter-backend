@@ -2,18 +2,20 @@ const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 
 function escapeHtml(value) {
   if (typeof value !== 'string') return String(value);
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;');
+  const map = {
+    '&': '&' + 'amp;',
+    '<': '&' + 'lt;',
+    '>': '&' + 'gt;',
+    '"': '&' + 'quot;',
+    "'": '&' + '#x27;',
+  };
+  return value.replace(/[&<>"']/g, (ch) => map[ch]);
 }
 
 async function sendCodeEmail(to, code) {
   const apiKey = process.env.BREVO_API_KEY;
-  const fromEmail = process.env.EMAIL_FROM;
-  const fromName = process.env.EMAIL_FROM_NAME || 'Crypto Site';
+  const fromEmail = process.env.BREVO_SENDER_EMAIL;
+  const fromName = process.env.BREVO_SENDER_NAME || 'Crypto Site';
   if (!apiKey || !fromEmail) throw new Error('Email service is not configured');
 
   const htmlContent = `<p>Your Crypto Site verification code is <b>${escapeHtml(String(code))}</b>. It expires in 10 minutes. If you didn't try to sign in, ignore this email.</p>`;

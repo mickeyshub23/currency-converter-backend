@@ -73,7 +73,7 @@ async function sendContactEmail({ name, email, subject, message }) {
     <p style="white-space: pre-wrap;">${escapeHtml(message)}</p>
   `;
   return sendEmail({
-    to: process.env.ADMIN_EMAIL,
+    to: process.env.CONTACT_EMAIL,
     subject: `[Contact] ${subject}`,
     textContent: text,
     htmlContent,

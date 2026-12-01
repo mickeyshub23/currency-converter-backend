@@ -7,7 +7,7 @@ function loadEnv() {
     'JWT_SECRET',
     'BREVO_API_KEY',
     'BREVO_SENDER_EMAIL',
-    'ADMIN_EMAIL',
+    'CONTACT_EMAIL',
     'FRONTEND_URL',
   ];
 
@@ -24,7 +24,7 @@ function loadEnv() {
     brevoApiKey: process.env.BREVO_API_KEY,
     brevoSenderEmail: process.env.BREVO_SENDER_EMAIL,
     brevoSenderName: process.env.BREVO_SENDER_NAME || 'Crypto Site',
-    adminEmail: process.env.ADMIN_EMAIL,
+    contactEmail: process.env.CONTACT_EMAIL,
     frontendUrl: process.env.FRONTEND_URL,
   };
 }

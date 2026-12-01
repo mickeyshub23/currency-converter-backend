@@ -245,92 +245,10 @@ async function sendContact({ name, email, subject, message }) {
   return doc;
 }
 
-async function adminStats() {
-  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const [{ count: totalUsers }, { count: newUsersThisWeek }, { count: unreadMessages }] = await Promise.all([
-    supabase.from('users').select('*', { count: 'exact', head: true }),
-    supabase.from('users').select('*', { count: 'exact', head: true }).gte('created_at', weekAgo),
-    supabase.from('contact_messages').select('*', { count: 'exact', head: true }).eq('status', 'new'),
-  ]);
-  return { totalUsers, newUsersThisWeek, unreadMessages };
-}
-
-async function listUsers({ page, limit, search }) {
-  let query = supabase.from('users').select('id, name, email, role, is_active, email_verified, created_at, updated_at', { count: 'exact' });
-  if (search) {
-    query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%`);
-  }
-  const skip = (page - 1) * limit;
-  const { data: users, error, count } = await query.order('created_at', { ascending: false }).range(skip, skip + limit - 1);
-  if (error) throw new ApiError(500, error.message);
-  return { users, total: count, page, pages: Math.ceil(count / limit) };
-}
-
-async function updateUserById(id, updates, actorId) {
-  if (String(id) === String(actorId)) throw new ApiError(400, 'You cannot modify your own account');
-  const { data: user, error: findError } = await supabase.from('users').select('*').eq('id', id).maybeSingle();
-  if (findError) throw new ApiError(500, findError.message);
-  if (!user) throw new ApiError(404, 'User not found');
-  if (updates.role && !['admin', 'staff', 'user'].includes(updates.role)) {
-    throw new ApiError(400, 'Invalid role');
-  }
-  const set = {};
-  if (updates.isActive !== undefined) set.is_active = updates.isActive === true;
-  if (updates.role) set.role = updates.role;
-  if (!Object.keys(set).length) throw new ApiError(400, 'No valid updates provided');
-  const { data: updated, error: updError } = await supabase
-    .from('users')
-    .update(set)
-    .eq('id', id)
-    .select('id, name, email, role, is_active, email_verified, created_at, updated_at')
-    .single();
-  if (updError) throw new ApiError(500, updError.message);
-  return updated;
-}
-
-async function listMessages({ page, limit, status }) {
-  let query = supabase.from('contact_messages').select('*', { count: 'exact' });
-  if (status) query = query.eq('status', status);
-  const skip = (page - 1) * limit;
-  const { data: messages, error, count } = await query.order('created_at', { ascending: false }).range(skip, skip + limit - 1);
-  if (error) throw new ApiError(500, error.message);
-  return { messages, total: count, page, pages: Math.ceil(count / limit) };
-}
-
-async function markMessage(id, status) {
-  const { data: message, error } = await supabase
-    .from('contact_messages')
-    .update({ status })
-    .eq('id', id)
-    .select()
-    .maybeSingle();
-  if (error) throw new ApiError(500, error.message);
-  if (!message) throw new ApiError(404, 'Message not found');
-  return message;
-}
-
-async function deleteMessage(id) {
-  const { data: message, error } = await supabase
-    .from('contact_messages')
-    .delete()
-    .eq('id', id)
-    .select()
-    .maybeSingle();
-  if (error) throw new ApiError(500, error.message);
-  if (!message) throw new ApiError(404, 'Message not found');
-  return message;
-}
-
 module.exports = {
   register,
   login,
   verifyCode,
   resendCode,
   sendContact,
-  adminStats,
-  listUsers,
-  updateUserById,
-  listMessages,
-  markMessage,
-  deleteMessage,
 };

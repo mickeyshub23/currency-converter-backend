@@ -19,7 +19,7 @@ services:
         sync: false
       - key: BREVO_SENDER_NAME
         value: Crypto Site
-      - key: ADMIN_EMAIL
+      - key: CONTACT_EMAIL
         sync: false
       - key: FRONTEND_URL
         sync: false
